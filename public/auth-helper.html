@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Authentication Helper</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+        #helper-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(76, 175, 80, 0.95);
+            color: white;
+            padding: 12px 20px;
+            text-align: center;
+            font-size: 14px;
+            font-weight: 500;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            z-index: 999999;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        #helper-overlay:hover {
+            background: rgba(76, 175, 80, 1);
+        }
+        #helper-overlay.success {
+            background: rgba(33, 150, 243, 0.95);
+        }
+        #helper-overlay.error {
+            background: rgba(244, 67, 54, 0.95);
+        }
+    </style>
+</head>
+<body>
+    <div id="helper-overlay">
+        ✓ Click here after login to complete authentication (or press Ctrl+Shift+C)
+    </div>
+
+    <script type="module">
+        const params = new URLSearchParams(window.location.search);
+        const targetKey = params.get('key') || 'auth_token';
+        const checkInterval = parseInt(params.get('interval') || '1000');
+        const overlay = document.getElementById('helper-overlay');
+
+        console.log('[Auth Helper] Initialized with target key:', targetKey);
+
+        // Auto-check for cookies periodically
+        const autoCheck = () => {
+            try {
+                const cookies = document.cookie.split(';');
+                for (let cookie of cookies) {
+                    const [key, value] = cookie.split('=').map(s => s.trim());
+                    if (key === targetKey && value) {
+                        console.log('[Auth] Auto-detected target cookie!');
+                        sendCookieFound(key, value);
+                        return true;
+                    }
+                }
+            } catch (e) {
+                console.error('[Auth] Auto-check error:', e);
+            }
+            return false;
+        };
+
+        // Manual cookie extraction
+        const extractCookies = async () => {
+            overlay.textContent = '⏳ Extracting cookies...';
+
+            try {
+                const cookies = document.cookie.split(';');
+                const cookieObj = {};
+
+                cookies.forEach(c => {
+                    const [k, v] = c.split('=').map(s => s.trim());
+                    if (k && v) cookieObj[k] = v;
+                });
+
+                console.log('[Auth] Available cookies:', Object.keys(cookieObj));
+
+                if (cookieObj[targetKey]) {
+                    console.log('[Auth] Target cookie found:', targetKey);
+                    await sendCookieFound(targetKey, cookieObj[targetKey]);
+                } else {
+                    // Send first available cookie
+                    const firstKey = Object.keys(cookieObj)[0];
+                    if (firstKey) {
+                        console.log('[Auth] Sending first available cookie:', firstKey);
+                        await sendCookieFound(firstKey, cookieObj[firstKey]);
+                    } else {
+                        overlay.textContent = '✗ No cookies found! Please log in first.';
+                        overlay.className = 'error';
+                        setTimeout(() => {
+                            overlay.textContent = '✓ Click here after login to complete authentication (or press Ctrl+Shift+C)';
+                            overlay.className = '';
+                        }, 3000);
+                    }
+                }
+            } catch (e) {
+                console.error('[Auth] Extraction error:', e);
+                overlay.textContent = '✗ Error: ' + e.message;
+                overlay.className = 'error';
+            }
+        };
+
+        const sendCookieFound = async (key, value) => {
+            await window.__TAURI__.event.emit('cookie-found', {
+                domain: window.location.hostname,
+                key,
+                value
+            });
+            overlay.textContent = '✓ Success! Closing...';
+            overlay.className = 'success';
+            console.log('[Auth] Cookie sent successfully');
+        };
+
+        // Auto-check interval
+        setInterval(autoCheck, checkInterval);
+
+        // Click handler
+        overlay.addEventListener('click', extractCookies);
+
+        // Keyboard shortcut: Ctrl+Shift+C
+        document.addEventListener('keydown', (e) => {
+            if (e.ctrlKey && e.shiftKey && e.key === 'C') {
+                e.preventDefault();
+                extractCookies();
+            }
+        });
+
+        console.log('[Auth Helper] Ready. Auto-checking every', checkInterval, 'ms');
+    </script>
+</body>
+</html>

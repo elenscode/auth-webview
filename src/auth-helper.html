@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Loading Authentication...</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        #loading {
+            text-align: center;
+            color: white;
+        }
+        #loading h1 {
+            margin: 0 0 20px 0;
+            font-size: 32px;
+        }
+        #loading p {
+            margin: 10px 0;
+            font-size: 16px;
+            opacity: 0.9;
+        }
+        .spinner {
+            border: 4px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            border-top: 4px solid white;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div id="loading">
+        <h1>Redirecting to Authentication...</h1>
+        <div class="spinner"></div>
+        <p>Please wait</p>
+    </div>
+
+    <script type="module">
+        // Get config from URL params
+        const params = new URLSearchParams(window.location.search);
+        const authUrl = params.get('url');
+        const targetKey = params.get('key');
+        const checkInterval = parseInt(params.get('interval') || '1000');
+
+        console.log('[Auth Helper] Config:', { authUrl, targetKey, checkInterval });
+
+        // Setup cookie monitoring and button BEFORE redirecting
+        window.addEventListener('load', () => {
+            setupAuthHelper();
+            // Redirect to auth URL after a short delay
+            setTimeout(() => {
+                if (authUrl) {
+                    window.location.href = authUrl;
+                }
+            }, 1000);
+        });
+
+        function setupAuthHelper() {
+
+        const btn = document.getElementById('auth-helper-btn');
+
+        // Auto-check for cookies
+        const checkCookies = () => {
+            try {
+                const cookies = document.cookie.split(';');
+                console.log('[Auth] Checking cookies:', document.cookie);
+
+                for (let cookie of cookies) {
+                    const [key, value] = cookie.split('=').map(s => s.trim());
+                    if (key === targetKey) {
+                        console.log('[Auth] Target cookie found!');
+                        window.__TAURI__.event.emit('cookie-found', {
+                            domain: window.location.hostname,
+                            key,
+                            value
+                        });
+                        return true;
+                    }
+                }
+
+                // Also check localStorage
+                const lsValue = localStorage.getItem(targetKey);
+                if (lsValue) {
+                    console.log('[Auth] Found in localStorage!');
+                    window.__TAURI__.event.emit('cookie-found', {
+                        domain: window.location.hostname,
+                        key: targetKey,
+                        value: lsValue
+                    });
+                    return true;
+                }
+            } catch (e) {
+                console.error('[Auth] Error checking cookies:', e);
+            }
+            return false;
+        };
+
+        // Auto-check every interval
+        const intervalId = setInterval(() => {
+            if (checkCookies()) {
+                clearInterval(intervalId);
+            }
+        }, checkInterval);
+
+        // Manual button click
+        btn.onclick = async () => {
+            console.log('[Auth] Manual extraction triggered');
+            btn.disabled = true;
+            btn.innerHTML = '⏳ Processing...';
+
+            try {
+                const allCookies = document.cookie.split(';');
+                const cookieObj = {};
+                allCookies.forEach(c => {
+                    const [k, v] = c.split('=').map(s => s.trim());
+                    if (k) cookieObj[k] = v;
+                });
+
+                console.log('[Auth] All cookies:', cookieObj);
+
+                if (cookieObj[targetKey]) {
+                    await window.__TAURI__.event.emit('cookie-found', {
+                        domain: window.location.hostname,
+                        key: targetKey,
+                        value: cookieObj[targetKey]
+                    });
+                    btn.innerHTML = '✓ Success!';
+                    btn.style.background = '#2196F3';
+                } else {
+                    const firstKey = Object.keys(cookieObj)[0];
+                    if (firstKey) {
+                        await window.__TAURI__.event.emit('cookie-found', {
+                            domain: window.location.hostname,
+                            key: firstKey,
+                            value: cookieObj[firstKey]
+                        });
+                        btn.innerHTML = '✓ Success!';
+                        btn.style.background = '#2196F3';
+                    } else {
+                        btn.innerHTML = '✗ No cookies';
+                        btn.style.background = '#f44336';
+                        btn.disabled = false;
+                        alert('No cookies found! Please log in first.');
+                    }
+                }
+            } catch (e) {
+                console.error('[Auth] Error:', e);
+                btn.innerHTML = '✗ Error';
+                btn.style.background = '#f44336';
+                btn.disabled = false;
+            }
+        };
+    </script>
+</body>
+</html>
